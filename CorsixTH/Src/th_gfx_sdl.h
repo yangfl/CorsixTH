@@ -613,6 +613,28 @@ class sprite_sheet {
                          const uint8_t* pChunkData, size_t iChunkDataLength,
                          bool bComplexChunks, render_target* pEventualCanvas);
 
+  //! Load fixed-size monochrome glyphs as the sprites of the sheet.
+  /*!
+      Each glyph is a record of iRecordSize bytes, holding iRows rows of
+      two-byte big-endian words, where the top iColumns bits of each word are
+      the pixels of one glyph row, most significant bit being the leftmost
+      pixel. Glyph pixels are drawn in the ink colour of the original bitmap
+      fonts (white).
+      @param pData Start of the glyph table.
+      @param iDataLength Length of the data.
+      @param iOffset Offset of the first glyph record within the data.
+      @param iGlyphCount Number of glyph records.
+      @param iRecordSize Size of one glyph record in bytes (2 * iRows).
+      @param iRows Height of one glyph in pixels.
+      @param iColumns Width of one glyph in pixels.
+      @param pEventualCanvas Canvas to draw at.
+      @return Loading succeeded.
+  */
+  bool load_mono_glyphs(const uint8_t* pData, size_t iDataLength,
+                        size_t iOffset, size_t iGlyphCount, size_t iRecordSize,
+                        int iRows, int iColumns,
+                        render_target* pEventualCanvas);
+
   //! Set the data of a sprite.
   /*!
       @param iSprite Number of the sprite to set.

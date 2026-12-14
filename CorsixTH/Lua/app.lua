@@ -1564,6 +1564,84 @@ function App:isThemeHospitalPath(path)
   end
 end
 
+-- The official Simplified Chinese (mainland, 1997) and Traditional Chinese
+-- (Taiwan, 1998) regional releases of Theme Hospital carry a table of
+-- monochrome CJK glyphs inside their executable rather than in a data file.
+-- Each table holds one record per double byte GB2312 character (regions 1-87,
+-- 94 positions each), and each record holds `rows` big-endian 16-bit words
+-- whose top `columns` bits are the pixels of one glyph row, most significant
+-- bit being the leftmost pixel. Every bit below the top `columns` bits of a
+-- word is always zero, which makes a candidate table recognisable without
+-- relying on executable sizes.
+local cjk_font_layouts = {
+  -- Simplified Chinese release: 12x12 glyphs in HOSPITAL.EXE and WINMAIN.EXE.
+  {
+    filename = "HOSPITAL.EXE",
+    offset = 0x17A5D0,
+    glyph_count = 8178,
+    record_size = 24,
+    rows = 12,
+    columns = 12,
+    dead_mask = 0x000F,
+  },
+  {
+    filename = "WINMAIN.EXE",
+    offset = 0xCEBE8,
+    glyph_count = 8178,
+    record_size = 24,
+    rows = 12,
+    columns = 12,
+    dead_mask = 0x000F,
+  },
+  -- Traditional Chinese release: 13x15 glyphs in HOSPITAL.EXE and WINMAIN.EXE.
+  {
+    filename = "HOSPITAL.EXE",
+    offset = 0x179DDC,
+    glyph_count = 8178,
+    record_size = 26,
+    rows = 13,
+    columns = 15,
+    dead_mask = 0x0001,
+  },
+  {
+    filename = "WINMAIN.EXE",
+    offset = 0xEB9D0,
+    glyph_count = 8178,
+    record_size = 26,
+    rows = 13,
+    columns = 15,
+    dead_mask = 0x0001,
+  },
+}
+
+--- Look for a regional Chinese release glyph table in the install folder.
+--- @return table? # The layout of the table which was found, if any.
+local function findCjkFontLayout(fs)
+  for _, layout in ipairs(cjk_font_layouts) do
+    if fs:fileExists(layout.filename) then
+      local data = fs:readContents(layout.filename)
+      local table_end = layout.offset + layout.glyph_count * layout.record_size
+      if data and #data >= table_end then
+        local valid = true
+        local pos = layout.offset + 1
+        local modulus = layout.dead_mask + 1
+        for _ = 1, layout.glyph_count * layout.rows do
+          local word = data:byte(pos) * 256 + data:byte(pos + 1)
+          if word % modulus ~= 0 then
+            valid = false
+            break
+          end
+          pos = pos + 2
+        end
+        if valid then
+          return layout
+        end
+      end
+    end
+  end
+  return nil
+end
+
 function App:checkInstallFolder()
   local FileSystem = _G["FileSystem"] ---@type FileSystem
 
@@ -1697,6 +1775,11 @@ function App:checkInstallFolder()
 
   local fontData = assert(self.fs:readContents("QData" .. pathsep .. "Font00V.dat"))
   local fontcrc = TH.CRC32File(fontData)
+
+  -- The regional Chinese releases add a CJK glyph table to their executable but
+  -- keep the sprite tables of the release they are based on, so the charset
+  -- below stays that of the sprite tables and the extra table is its own flag.
+  self.cjk_font_layout = findCjkFontLayout(self.fs)
 
   local charset
   if fontcrc == 0x0033FA05 then

@@ -2,8 +2,13 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <cwctype>
 #include <stdexcept>
+#include <utility>
+#include <vector>
+
+#include "cp936_table.h"
 
 size_t discard_leading_set_bits(uint8_t& byte) {
   size_t count = 0;
@@ -286,4 +291,45 @@ unsigned int unicode_to_codepage_mik(unsigned int code_point) {
     default:
       return 0x3F;  // '?'
   }
+}
+
+unsigned int unicode_to_gb2312_position(unsigned int iCodePoint) {
+  // Reverse of the cp936_to_unicode_table lookup done by CopyStringCP936,
+  // restricted to the double byte characters of GB2312 (lead byte 0xA1 up to
+  // and including 0xF7, trail byte 0xA1 up to and including 0xFE), which are
+  // the characters a GB2312 ordered glyph table can provide.
+  static const std::vector<std::pair<unsigned int, unsigned int>> oTable = [] {
+    std::vector<std::pair<unsigned int, unsigned int>> oPositions;
+    for (unsigned int iLead = 0xA1; iLead <= 0xF7; ++iLead) {
+      for (unsigned int iTrail = 0xA1; iTrail <= 0xFE; ++iTrail) {
+        unsigned int iMapped =
+            cp936_to_unicode_table[iLead - 0x81][iTrail - 0x40];
+        // Unspecified codes are mapped to '?' by the table.
+        if (iMapped != 0x003F) {
+          oPositions.emplace_back(iMapped,
+                                  (iLead - 0xA1) * 94 + (iTrail - 0xA1));
+        }
+      }
+    }
+    std::stable_sort(
+        oPositions.begin(), oPositions.end(),
+        [](const auto& a, const auto& b) { return a.first < b.first; });
+    // Keep the first position when a code point is encoded more than once.
+    auto iEnd = std::unique(
+        oPositions.begin(), oPositions.end(),
+        [](const auto& a, const auto& b) { return a.first == b.first; });
+    oPositions.erase(iEnd, oPositions.end());
+    return oPositions;
+  }();
+
+  if (iCodePoint < 0x80) {
+    return invalid_gb2312_position;
+  }
+  auto iEntry = std::lower_bound(
+      oTable.begin(), oTable.end(), iCodePoint,
+      [](const auto& a, unsigned int iCode) { return a.first < iCode; });
+  if (iEntry == oTable.end() || iEntry->first != iCodePoint) {
+    return invalid_gb2312_position;
+  }
+  return iEntry->second;
 }

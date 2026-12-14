@@ -44,6 +44,26 @@ SOFTWARE.
 
 namespace {
 
+//! The first font character which is drawn from the CJK glyph sheet (see
+//! bitmap_font::set_cjk_glyph_sheet).
+constexpr unsigned int first_cjk_font_character = 0x100;
+
+//! The sprite sheet of a bitmap font has the space character (ASCII 0x20) at
+//! sprite index 1, i.e. the glyph for font character i is the sprite with
+//! index i - first_font_character.
+constexpr unsigned int first_font_character = 31;
+
+unsigned int unicode_to_gb2312_font_character(unsigned int codepoint) {
+  if (codepoint < 0x80) {
+    return codepoint;
+  }
+  unsigned int iPosition = unicode_to_gb2312_position(codepoint);
+  if (iPosition == invalid_gb2312_position) {
+    return '?';
+  }
+  return first_cjk_font_character + iPosition;
+}
+
 constexpr unsigned int unicode_to_font_character(
     unsigned int codepoint, bitmap_font_character_set charset) {
   switch (charset) {
@@ -51,6 +71,8 @@ constexpr unsigned int unicode_to_font_character(
       return unicode_to_codepage_437(codepoint);
     case bitmap_font_character_set::mik:
       return unicode_to_codepage_mik(codepoint);
+    case bitmap_font_character_set::gb2312:
+      return unicode_to_gb2312_font_character(codepoint);
     default:
       return '?';
   }
@@ -66,6 +88,10 @@ void bitmap_font::set_sprite_sheet(sprite_sheet* pSpriteSheet,
   this->character_set = character_set;
 }
 
+void bitmap_font::set_cjk_glyph_sheet(sprite_sheet* pSpriteSheet) {
+  cjk_sheet = pSpriteSheet;
+}
+
 void bitmap_font::set_separation(int iCharSep, int iLineSep) {
   letter_spacing = iCharSep;
   line_spacing = iLineSep;
@@ -73,23 +99,40 @@ void bitmap_font::set_separation(int iCharSep, int iLineSep) {
 
 void bitmap_font::set_scale_factor(int factor) { scale_factor = factor; }
 
-glyph_metrics bitmap_font::get_glyph_metrics(unsigned int cp) const {
-  if (sheet == nullptr) {
-    return {};
+bool bitmap_font::find_glyph(unsigned int iCharacter, sprite_sheet*& pSheet,
+                             size_t& iSprite) const {
+  if (character_set == bitmap_font_character_set::gb2312 &&
+      iCharacter >= first_cjk_font_character) {
+    if (cjk_sheet == nullptr) return false;
+    size_t iGlyph = iCharacter - first_cjk_font_character;
+    if (iGlyph >= cjk_sheet->get_sprite_count()) return false;
+    pSheet = cjk_sheet;
+    iSprite = iGlyph;
+    return true;
   }
+  if (sheet == nullptr || iCharacter < first_font_character) return false;
+  size_t iIndex = iCharacter - first_font_character;
+  if (iIndex >= sheet->get_sprite_count()) return false;
+  pSheet = sheet;
+  iSprite = iIndex;
+  return true;
+}
 
-  constexpr unsigned int first_ascii = 31;
+glyph_metrics bitmap_font::get_glyph_metrics(unsigned int cp) const {
   unsigned int font_cp = unicode_to_font_character(cp, character_set);
-  if (font_cp < first_ascii ||
-      font_cp >= first_ascii + sheet->get_sprite_count()) {
+  sprite_sheet* pSheet = nullptr;
+  size_t iSprite = 0;
+  if (!find_glyph(font_cp, pSheet, iSprite)) {
     return {};
   }
 
   int width;
   int height;
-  sheet->get_sprite_size_unchecked(font_cp - first_ascii, &width, &height);
+  pSheet->get_sprite_size_unchecked(iSprite, &width, &height);
 
-  return {font_cp - first_ascii + 1, (width * scale_factor) << 6, 0,
+  // The glyph index of a bitmap font is its font character, which says which
+  // of the sheets it is drawn from as well as its sprite within that sheet.
+  return {font_cp, (width * scale_factor) << 6, 0,
           ((width + letter_spacing) * scale_factor) << 6};
 }
 
@@ -113,22 +156,20 @@ void bitmap_font::draw_text(render_target* pCanvas, const char* sMessage,
 
   pCanvas->start_nonoverlapping_draws();
   if (iMessageLength != 0 && sheet != nullptr) {
-    const unsigned int iFirstASCII = 31;
-    unsigned int iLastASCII =
-        static_cast<unsigned int>(sheet->get_sprite_count()) + iFirstASCII;
     const char* sMessageEnd = sMessage + iMessageLength;
     int scaled_letter_spacing = letter_spacing * scale_factor;
 
     while (sMessage != sMessageEnd) {
       unsigned int iChar = unicode_to_font_character(
           next_utf8_codepoint(sMessage, sMessageEnd), character_set);
-      if (iFirstASCII <= iChar && iChar <= iLastASCII) {
-        iChar -= iFirstASCII;
+      sprite_sheet* pGlyphSheet = nullptr;
+      size_t iSprite = 0;
+      if (find_glyph(iChar, pGlyphSheet, iSprite)) {
         int iWidth;
         int iHeight;
-        sheet->draw_sprite(pCanvas, iChar, iX, iY, thdf_nearest, 0,
-                           animation_effect::none, scale_factor);
-        sheet->get_sprite_size_unchecked(iChar, &iWidth, &iHeight);
+        pGlyphSheet->draw_sprite(pCanvas, iSprite, iX, iY, thdf_nearest, 0,
+                                 animation_effect::none, scale_factor);
+        pGlyphSheet->get_sprite_size_unchecked(iSprite, &iWidth, &iHeight);
         iWidth *= scale_factor;
         iHeight *= scale_factor;
         iX += static_cast<float>(iWidth + scaled_letter_spacing);
@@ -172,8 +213,13 @@ text_layout bitmap_font::draw_text_wrapped(render_target* pCanvas,
       for (const auto& oGlyphPos : oLine) {
         int iCharWidth = 0;
         int iCharHeight = 0;
-        sheet->get_sprite_size_unchecked(oGlyphPos.index - 1, &iCharWidth,
-                                         &iCharHeight);
+        sprite_sheet* pGlyphSheet = nullptr;
+        size_t iSprite = 0;
+        if (!find_glyph(oGlyphPos.index, pGlyphSheet, iSprite)) {
+          continue;
+        }
+        pGlyphSheet->get_sprite_size_unchecked(iSprite, &iCharWidth,
+                                               &iCharHeight);
         iCharWidth = (iCharWidth * scale_factor) << 6;
         iCharHeight = (iCharHeight * scale_factor) << 6;
         iLineWidth = oGlyphPos.x + iCharWidth;
@@ -197,10 +243,15 @@ text_layout bitmap_font::draw_text_wrapped(render_target* pCanvas,
       if (pCanvas) {
         pCanvas->start_nonoverlapping_draws();
         for (const auto& oGlyphPos : oLine) {
-          sheet->draw_sprite(pCanvas, oGlyphPos.index - 1,
-                             iX + ((iAlignDelta + oGlyphPos.x) >> 6),
-                             iY + ((iLineTop + oGlyphPos.y) >> 6), thdf_nearest,
-                             0, animation_effect::none, scale_factor);
+          sprite_sheet* pGlyphSheet = nullptr;
+          size_t iSprite = 0;
+          if (!find_glyph(oGlyphPos.index, pGlyphSheet, iSprite)) {
+            continue;
+          }
+          pGlyphSheet->draw_sprite(
+              pCanvas, iSprite, iX + ((iAlignDelta + oGlyphPos.x) >> 6),
+              iY + ((iLineTop + oGlyphPos.y) >> 6), thdf_nearest, 0,
+              animation_effect::none, scale_factor);
         }
         pCanvas->finish_nonoverlapping_draws();
       }

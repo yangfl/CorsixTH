@@ -275,6 +275,27 @@ int l_spritesheet_isvisible(lua_State* L) {
   return 1;
 }
 
+int l_spritesheet_load_mono_glyphs(lua_State* L) {
+  sprite_sheet* pSheet = luaT_testuserdata<sprite_sheet>(L);
+  size_t iDataLength;
+  const uint8_t* pData = luaT_checkfile(L, 2, &iDataLength);
+  size_t iOffset = static_cast<size_t>(luaL_checkinteger(L, 3));
+  size_t iGlyphCount = static_cast<size_t>(luaL_checkinteger(L, 4));
+  size_t iRecordSize = static_cast<size_t>(luaL_checkinteger(L, 5));
+  int iRows = static_cast<int>(luaL_checkinteger(L, 6));
+  int iColumns = static_cast<int>(luaL_checkinteger(L, 7));
+  render_target* pSurface =
+      luaT_testuserdata<render_target>(L, 8, luaT_upvalueindex(1), false);
+
+  if (pSheet->load_mono_glyphs(pData, iDataLength, iOffset, iGlyphCount,
+                               iRecordSize, iRows, iColumns, pSurface))
+    lua_pushboolean(L, 1);
+  else
+    lua_pushboolean(L, 0);
+
+  return 1;
+}
+
 int l_font_new(lua_State* L) {
   return luaL_error(L, "Cannot instantiate an interface");
 }
@@ -291,6 +312,8 @@ int l_bitmap_font_set_spritesheet(lua_State* L) {
   bitmap_font* pFont = luaT_testuserdata<bitmap_font>(L);
   sprite_sheet* pSheet = luaT_testuserdata<sprite_sheet>(L, 2);
   int charset_idx = static_cast<int>(luaL_optinteger(L, 3, 1));
+  sprite_sheet* pCjkSheet =
+      luaT_testuserdata<sprite_sheet>(L, 4, luaT_upvalueindex(1), false);
 
   bitmap_font_character_set charset;
   switch (charset_idx) {
@@ -300,6 +323,9 @@ int l_bitmap_font_set_spritesheet(lua_State* L) {
     case 2:
       charset = bitmap_font_character_set::mik;
       break;
+    case 3:
+      charset = bitmap_font_character_set::gb2312;
+      break;
     default:
       return luaL_argerror(L, 3, "Invalid character set");
   }
@@ -307,7 +333,12 @@ int l_bitmap_font_set_spritesheet(lua_State* L) {
   lua_settop(L, 2);
 
   pFont->set_sprite_sheet(pSheet, charset);
+  pFont->set_cjk_glyph_sheet(pCjkSheet);
   luaT_setenvfield(L, 1, "sprites");
+  if (pCjkSheet != nullptr) {
+    lua_settop(L, 4);
+    luaT_setenvfield(L, 1, "cjk_sprites");
+  }
   return 1;
 }
 
@@ -1217,6 +1248,8 @@ void lua_register_gfx(const lua_register_state* pState) {
     lcb.add_function(l_spritesheet_draw, "draw", lua_metatable::surface);
     lcb.add_function(l_spritesheet_hittest, "hitTest");
     lcb.add_function(l_spritesheet_isvisible, "isVisible");
+    lcb.add_function(l_spritesheet_load_mono_glyphs, "loadMonoGlyphs",
+                     lua_metatable::surface);
   }
 
   // Font

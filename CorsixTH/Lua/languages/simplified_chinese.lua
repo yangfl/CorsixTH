@@ -20,7 +20,10 @@ SOFTWARE. --]]
 
 -- Note: This file contains UTF-8 text. Make sure your editor is set to UTF-8.
 
-Font("unicode")
+-- Prefer the glyphs embedded in the executable of the official Simplified
+-- Chinese release when the player has one, falling back to a unicode font
+-- for any other install.
+Font("gb2312")
 Language("简体中文", "Chinese (simplified)", "zh(s)", "chi(s)", "zho(s)")
 Inherit("english")
 Encoding(utf8)

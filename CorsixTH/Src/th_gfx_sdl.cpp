@@ -1548,6 +1548,65 @@ bool sprite_sheet::load_from_th_file(const uint8_t* pTableData,
   return true;
 }
 
+bool sprite_sheet::load_mono_glyphs(const uint8_t* pData, size_t iDataLength,
+                                    size_t iOffset, size_t iGlyphCount,
+                                    size_t iRecordSize, int iRows, int iColumns,
+                                    render_target* pEventualCanvas) {
+  if (pEventualCanvas == nullptr) return false;
+  if (iRows < 1 || iColumns < 1 || iColumns > 16) return false;
+  if (iRecordSize != static_cast<size_t>(2 * iRows)) return false;
+  if (iOffset > iDataLength ||
+      iGlyphCount * iRecordSize > iDataLength - iOffset) {
+    return false;
+  }
+  if (!set_sprite_count(iGlyphCount, pEventualCanvas)) return false;
+
+  const int iPixels = iRows * iColumns;
+  std::vector<uint8_t> oEncoded;
+  oEncoded.reserve(4 * iPixels);
+  for (size_t i = 0; i < iGlyphCount; ++i) {
+    const uint8_t* pGlyph = pData + iOffset + i * iRecordSize;
+    oEncoded.clear();
+    bool bInkRun = false;
+    int iRunLength = 0;
+    auto flush_run = [&oEncoded, &bInkRun, &iRunLength]() {
+      while (iRunLength > 0) {
+        int iLength = std::min(iRunLength, 63);
+        if (bInkRun) {
+          oEncoded.push_back(static_cast<uint8_t>(iLength));
+          for (int iPixel = 0; iPixel < iLength; ++iPixel) {
+            oEncoded.push_back(0xFF);  // White, matching the ink colour of
+            oEncoded.push_back(0xFF);  // the original bitmap fonts.
+            oEncoded.push_back(0xFF);
+          }
+        } else {
+          oEncoded.push_back(static_cast<uint8_t>(0x80 | iLength));
+        }
+        iRunLength -= iLength;
+      }
+    };
+    for (int y = 0; y < iRows; ++y) {
+      int iWord = (pGlyph[2 * y] << 8) | pGlyph[2 * y + 1];
+      for (int x = 0; x < iColumns; ++x) {
+        bool bInk = (iWord >> (15 - x)) & 1;
+        if (bInk == bInkRun && iRunLength < 63) {
+          ++iRunLength;
+        } else {
+          flush_run();
+          bInkRun = bInk;
+          iRunLength = 1;
+        }
+      }
+    }
+    flush_run();
+    if (!set_sprite_data(i, oEncoded.data(), false, oEncoded.size(), iColumns,
+                         iRows)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool sprite_sheet::set_sprite_data(size_t iSprite, const uint8_t* pData,
                                    bool bTakeData, size_t iDataLength,
                                    int iWidth, int iHeight) {

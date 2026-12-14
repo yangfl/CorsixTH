@@ -47,7 +47,7 @@ enum class text_alignment {
   right = 2,
 };
 
-enum class bitmap_font_character_set { cp437, mik };
+enum class bitmap_font_character_set { cp437, mik, gb2312 };
 
 /** Structure for the bounds of a text string that is rendered to the screen. */
 struct text_layout {
@@ -194,6 +194,17 @@ class bitmap_font final : public font {
   void set_sprite_sheet(sprite_sheet* pSpriteSheet,
                         bitmap_font_character_set character_set);
 
+  //! Set the sheet of CJK glyphs used by the gb2312 character set.
+  /*!
+      Only used when the character set reserves font characters above the
+      single byte range for CJK characters (currently only gb2312). The sprite
+      for a font character i is the sprite with index i - 0x100, i.e. the
+      sheet holds one sprite per GB2312 character, in GB2312 region/position
+      order.
+      \param pSpriteSheet The sheet with the CJK glyphs.
+  */
+  void set_cjk_glyph_sheet(sprite_sheet* pSpriteSheet);
+
   void set_scale_factor(int factor);
 
   sprite_sheet* get_sprite_sheet() { return sheet; }
@@ -222,7 +233,19 @@ class bitmap_font final : public font {
       text_alignment eAlign = text_alignment::left) const override;
 
  private:
+  //! Find the sheet and sprite index which draws the given font character.
+  /*!
+      @param iCharacter The font character, as returned by
+          unicode_to_font_character.
+      @param pSheet [out] The sheet containing the glyph.
+      @param iSprite [out] The index of the glyph within pSheet.
+      @return Whether the character can be drawn.
+  */
+  bool find_glyph(unsigned int iCharacter, sprite_sheet*& pSheet,
+                  size_t& iSprite) const;
+
   sprite_sheet* sheet{nullptr};
+  sprite_sheet* cjk_sheet{nullptr};
   int letter_spacing{};
   int line_spacing{};
   int scale_factor{1};

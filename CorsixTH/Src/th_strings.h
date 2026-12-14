@@ -20,4 +20,8 @@ unsigned int unicode_to_codepage_437(unsigned int iCodePoint);
 
 unsigned int unicode_to_codepage_mik(unsigned int iCodePoint);
 
+unsigned int unicode_to_gb2312_position(unsigned int iCodePoint);
+
+constexpr unsigned int invalid_gb2312_position = 0xFFFFFFFF;
+
 #endif

@@ -80,6 +80,17 @@ local THSpriteSheet = {}
 ---@return boolean
 function THSpriteSheet:load(dataTable, dataChunk, complex, canvas) end
 
+--- Load fixed-size monochrome glyphs as the sprites of the sheet.
+---@param data THFile # data holding one record per glyph
+---@param offset integer # offset of the first glyph record within the data
+---@param glyphCount integer # number of glyph records
+---@param recordSize integer # size of one glyph record in bytes (2 * rows)
+---@param rows integer # height of one glyph in pixels
+---@param columns integer # width of one glyph in pixels
+---@param canvas THRenderTarget
+---@return boolean
+function THSpriteSheet:loadMonoGlyphs(data, offset, glyphCount, recordSize, rows, columns, canvas) end
+
 ---@param pal THPalette
 ---@return THSpriteSheet # self
 function THSpriteSheet:setPalette(pal) end
@@ -182,8 +193,9 @@ local THBitmapFont = {}
 
 ---@param sheet THSpriteSheet
 ---@param charset THFontCharset?
+---@param cjkSheet THSpriteSheet? Sheet with one sprite per GB2312 character, for the gb2312 charset
 ---@return THBitmapFont # self
-function THBitmapFont:setSheet(sheet, charset) end
+function THBitmapFont:setSheet(sheet, charset, cjkSheet) end
 
 ---@return THSpriteSheet
 function THBitmapFont:getSheet() end

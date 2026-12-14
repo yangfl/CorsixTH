@@ -64,7 +64,8 @@ local cursors_palette = {
 ---@enum THFontCharset
 local charsets = {
   ["cp437"] = 1,
-  ["mik"] = 2
+  ["mik"] = 2,
+  ["gb2312"] = 3
 }
 
 ---@enum BitmapType
@@ -476,10 +477,7 @@ function Graphics:loadBuiltinFont()
 end
 
 function Graphics:hasLanguageFont(font)
-  if font == nil then
-    -- Original game fonts are always present.
-    return true
-  elseif charsets[font] == self.th_charset then
+  if self:_hasTHFont(font) then
     return true
   else
     -- TODO: Handle more than one font
@@ -575,12 +573,66 @@ local function font_reloader(font)
   font:clearCache()
 end
 
+--- Load the sheet of CJK glyphs embedded in the executable of a regional
+--- Chinese release of Theme Hospital, if the player has one. The glyphs are
+--- needed to render Chinese with the original bitmap fonts, as those releases
+--- store their Chinese glyphs in HOSPITAL.EXE rather than in a sprite table.
+--- @return THSpriteSheet? # The sheet with one sprite per GB2312 character.
+function Graphics:_getCjkGlyphSheet()
+  if self.cache.cjk_glyph_sheet == nil then
+    local sheet
+    local layout = self.app.cjk_font_layout
+    if layout then
+      local data = self.app.fs:readContents(layout.filename)
+      if data then
+        sheet = TH.sheet()
+        if not sheet:loadMonoGlyphs(data, layout.offset, layout.glyph_count,
+            layout.record_size, layout.rows, layout.columns, self.target) then
+          sheet = nil
+        end
+      end
+      if sheet then
+        self.reload_functions[sheet] = function(s)
+          s:loadMonoGlyphs(data, layout.offset, layout.glyph_count,
+            layout.record_size, layout.rows, layout.columns, self.target)
+        end
+      end
+    end
+    -- Remember failed attempts too, so loading is not retried over and over.
+    self.cache.cjk_glyph_sheet = sheet or false
+  end
+  return self.cache.cjk_glyph_sheet or nil
+end
+
+--- Whether the glyphs which the font of a language needs came with the install.
+--- @param font string? # The font named in the language file, nil for the font
+---   of the original release.
+--- @return boolean
+function Graphics:_hasTHFont(font)
+  if font == nil then
+    -- Original game fonts are always present.
+    return true
+  elseif charsets[font] == self.th_charset then
+    return true
+  end
+  -- The regional Chinese releases ship the CJK glyphs in their executable
+  -- while keeping the usual sprite tables for the ASCII ones, so they can
+  -- still draw any language of the release they are based on.
+  return font == "gb2312" and self:_getCjkGlyphSheet() ~= nil
+end
+
 function Graphics:_isLanguageSupportedByTHAssets()
-  return self.language_font == nil or charsets[self.language_font] == self.th_charset
+  return self:_hasTHFont(self.language_font)
 end
 
 --- Utility function to return preferred font for main menu ui
 function Graphics:loadMenuFont()
+  -- Use the font of the current language if it can be loaded
+  local language_font = self.language_font
+  if language_font and self:hasLanguageFont(language_font) then
+    return self:loadLanguageFont(language_font,
+      self:loadSpriteTable("QData", "Font01V"), { apply_ui_scale = true })
+  end
   -- Use the defined unicode font if set
   local font
   local font_supported = self:hasLanguageFont("unicode")
@@ -658,7 +710,7 @@ function Graphics:loadLanguageFont(name, sprite_table, font_options, y_sep, ttf_
     font_options = fo
   end
 
-  if name == nil or charsets[name] == self.th_charset then
+  if self:_hasTHFont(name) then
     return self:loadFont(sprite_table, font_options)
   end
 
@@ -761,7 +813,17 @@ function Graphics:loadFont(sprite_table, font_options, y_sep, ttf_color, force_b
   if use_bitmap_font then
     font = TH.bitmap_font()
     font:setSeparation(font_options.x_sep or 0, font_options.y_sep or 0)
-    font:setSheet(sprite_table, self.th_charset)
+    local charset = self.th_charset
+    local cjk_sheet
+    if self.language_font == "gb2312" then
+      cjk_sheet = self:_getCjkGlyphSheet()
+      if cjk_sheet then
+        -- Chinese text is drawn from the regional release glyph sheet, while
+        -- the ASCII glyphs still come from the original sprite table.
+        charset = charsets["gb2312"]
+      end
+    end
+    font:setSheet(sprite_table, charset, cjk_sheet)
     if font_options.apply_ui_scale then
       font:setScaleFactor(self:getUIScale())
     end
